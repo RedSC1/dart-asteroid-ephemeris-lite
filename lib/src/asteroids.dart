@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -90,20 +89,6 @@ final asteroidModelInfo = AsteroidModelInfo(
   }),
 );
 
-final ByteData _stableData = ByteData.sublistView(
-  base64Decode(stableAsteroidDataBase64),
-);
-final ByteData _centaurData = ByteData.sublistView(
-  base64Decode(centaurAsteroidDataBase64),
-);
-
-({bool centaur, int index}) _descriptor(Asteroid body) {
-  final index = body.index;
-  return index < 6
-      ? (centaur: false, index: index)
-      : (centaur: true, index: index - 6);
-}
-
 double _checkedYear(double jdTT) {
   if (!jdTT.isFinite) {
     throw ArgumentError.value(jdTT, 'jdTT', 'must be finite');
@@ -125,13 +110,13 @@ double _coefficient(ByteData view, int base, int row, int element) {
 }
 
 List<double> _evaluateSegmentElements(
-  int bodyIndex,
+  ByteData data,
   int segmentIndex,
   double jdTT,
 ) {
-  final base = (bodyIndex * _segmentsPerBody + segmentIndex) * _segmentBytes;
-  final epoch = _stableData.getFloat64(base, Endian.little);
-  final halfSpan = _stableData.getFloat64(base + 8, Endian.little);
+  final base = segmentIndex * _segmentBytes;
+  final epoch = data.getFloat64(base, Endian.little);
+  final halfSpan = data.getFloat64(base + 8, Endian.little);
   final normalized = (jdTT - epoch) / halfSpan;
   final years = (jdTT - epoch) / _julianYearDays;
   final elements = List<double>.filled(_elementCount, 0);
@@ -139,8 +124,7 @@ List<double> _evaluateSegmentElements(
   var power = 1.0;
   for (var row = 0; row < _secularCount; row++) {
     for (var element = 0; element < _elementCount; element++) {
-      elements[element] +=
-          power * _coefficient(_stableData, base, row, element);
+      elements[element] += power * _coefficient(data, base, row, element);
     }
     power *= normalized;
   }
@@ -154,7 +138,7 @@ List<double> _evaluateSegmentElements(
       frequencyIndex < _frequencyCount;
       frequencyIndex++
     ) {
-      final frequency = _stableData.getFloat32(
+      final frequency = data.getFloat32(
         base + 16 + frequencyIndex * 4,
         Endian.little,
       );
@@ -164,19 +148,9 @@ List<double> _evaluateSegmentElements(
       for (var element = 0; element < _elementCount; element++) {
         elements[element] +=
             envelope *
-            (_coefficient(
-                      _stableData,
-                      base,
-                      cosineRow + frequencyIndex,
-                      element,
-                    ) *
+            (_coefficient(data, base, cosineRow + frequencyIndex, element) *
                     cosine +
-                _coefficient(
-                      _stableData,
-                      base,
-                      sineRow + frequencyIndex,
-                      element,
-                    ) *
+                _coefficient(data, base, sineRow + frequencyIndex, element) *
                     sine);
       }
     }
@@ -207,23 +181,23 @@ List<double> _correctedBoundaryPosition(
   );
 }
 
-List<double> _stableIcrfPosition(int bodyIndex, double jdTT, double year) {
+List<double> _stableIcrfPosition(ByteData data, double jdTT, double year) {
   final segmentIndex = ((year - _startYear) / _segmentYears).floor().clamp(
     0,
     _segmentsPerBody - 1,
   );
   final raw = _elementsToPosition(
-    _evaluateSegmentElements(bodyIndex, segmentIndex, jdTT),
+    _evaluateSegmentElements(data, segmentIndex, jdTT),
   );
   final segmentStartYear = _startYear + segmentIndex * _segmentYears;
   final distanceFromStart = year - segmentStartYear;
   if (segmentIndex > 0 && distanceFromStart < _stableBlendYears) {
     final boundaryJd = _j2000 + (segmentStartYear - 2000) * _julianYearDays;
     final own = _elementsToPosition(
-      _evaluateSegmentElements(bodyIndex, segmentIndex, boundaryJd),
+      _evaluateSegmentElements(data, segmentIndex, boundaryJd),
     );
     final other = _elementsToPosition(
-      _evaluateSegmentElements(bodyIndex, segmentIndex - 1, boundaryJd),
+      _evaluateSegmentElements(data, segmentIndex - 1, boundaryJd),
     );
     return _correctedBoundaryPosition(
       raw,
@@ -239,10 +213,10 @@ List<double> _stableIcrfPosition(int bodyIndex, double jdTT, double year) {
     final boundaryJd =
         _j2000 + (segmentStartYear + _segmentYears - 2000) * _julianYearDays;
     final own = _elementsToPosition(
-      _evaluateSegmentElements(bodyIndex, segmentIndex, boundaryJd),
+      _evaluateSegmentElements(data, segmentIndex, boundaryJd),
     );
     final other = _elementsToPosition(
-      _evaluateSegmentElements(bodyIndex, segmentIndex + 1, boundaryJd),
+      _evaluateSegmentElements(data, segmentIndex + 1, boundaryJd),
     );
     return _correctedBoundaryPosition(
       raw,
@@ -294,68 +268,53 @@ List<double> _elementsToPosition(List<double> elements) {
   ];
 }
 
-int _centaurBodyRecordOffset(int bodyIndex) {
-  var records = 0;
-  for (var index = 0; index < bodyIndex; index++) {
-    records += centaurAsteroidCounts[index];
-  }
-  return records;
-}
-
 ({int index, int offset, int startTick, int endTick}) _centaurRecord(
-  int bodyIndex,
+  ByteData data,
   int index,
 ) {
-  final count = centaurAsteroidCounts[bodyIndex];
-  final bodyRecordOffset = _centaurBodyRecordOffset(bodyIndex);
-  final offset = (bodyRecordOffset + index) * _centaurRecordBytes;
-  final startTick = _centaurData.getUint16(offset, Endian.little);
+  final count = data.lengthInBytes ~/ _centaurRecordBytes;
+  final offset = index * _centaurRecordBytes;
+  final startTick = data.getUint16(offset, Endian.little);
   final endTick = index + 1 < count
-      ? _centaurData.getUint16(offset + _centaurRecordBytes, Endian.little)
+      ? data.getUint16(offset + _centaurRecordBytes, Endian.little)
       : _centaurTickCount;
   return (index: index, offset: offset, startTick: startTick, endTick: endTick);
 }
 
 ({int index, int offset, int startTick, int endTick}) _findCentaurRecord(
-  int bodyIndex,
+  ByteData data,
   double jdTT,
 ) {
-  final count = centaurAsteroidCounts[bodyIndex];
-  final bodyOffset = _centaurBodyRecordOffset(bodyIndex) * _centaurRecordBytes;
+  final count = data.lengthInBytes ~/ _centaurRecordBytes;
   final targetTick = (jdTT - _centaurStartJd) / _centaurTickDays;
   var low = 0;
   var high = count;
   while (low + 1 < high) {
     final middle = (low + high) >>> 1;
-    final tick = _centaurData.getUint16(
-      bodyOffset + middle * _centaurRecordBytes,
-      Endian.little,
-    );
+    final tick = data.getUint16(middle * _centaurRecordBytes, Endian.little);
     if (tick <= targetTick) {
       low = middle;
     } else {
       high = middle;
     }
   }
-  return _centaurRecord(bodyIndex, low);
+  return _centaurRecord(data, low);
 }
 
-double _centaurChebyshev(int offset, double x) {
+double _centaurChebyshev(ByteData data, int offset, double x) {
   var b1 = 0.0;
   var b2 = 0.0;
   for (var degree = 7; degree >= 1; degree--) {
-    final coefficient = _centaurData.getFloat32(
-      offset + degree * 4,
-      Endian.little,
-    );
+    final coefficient = data.getFloat32(offset + degree * 4, Endian.little);
     final b0 = 2 * x * b1 - b2 + coefficient;
     b2 = b1;
     b1 = b0;
   }
-  return x * b1 - b2 + _centaurData.getFloat32(offset, Endian.little);
+  return x * b1 - b2 + data.getFloat32(offset, Endian.little);
 }
 
 List<double> _evaluateCentaurRecord(
+  ByteData data,
   ({int index, int offset, int startTick, int endTick}) record,
   double jdTT,
 ) {
@@ -363,24 +322,24 @@ List<double> _evaluateCentaurRecord(
   final end = _centaurStartJd + record.endTick * _centaurTickDays;
   final x = (2 * jdTT - start - end) / (end - start);
   return [
-    _centaurChebyshev(record.offset + 2, x),
-    _centaurChebyshev(record.offset + 34, x),
-    _centaurChebyshev(record.offset + 66, x),
+    _centaurChebyshev(data, record.offset + 2, x),
+    _centaurChebyshev(data, record.offset + 34, x),
+    _centaurChebyshev(data, record.offset + 66, x),
   ];
 }
 
 List<double> _correctCentaurBoundary(
-  int bodyIndex,
+  ByteData data,
   ({int index, int offset, int startTick, int endTick}) record,
   List<double> raw,
   int adjacentIndex,
   int boundaryTick,
   double distance,
 ) {
-  final adjacent = _centaurRecord(bodyIndex, adjacentIndex);
+  final adjacent = _centaurRecord(data, adjacentIndex);
   final boundaryJd = _centaurStartJd + boundaryTick * _centaurTickDays;
-  final own = _evaluateCentaurRecord(record, boundaryJd);
-  final other = _evaluateCentaurRecord(adjacent, boundaryJd);
+  final own = _evaluateCentaurRecord(data, record, boundaryJd);
+  final other = _evaluateCentaurRecord(data, adjacent, boundaryJd);
   final adjacentSpan = adjacent.endTick - adjacent.startTick;
   final ownSpan = record.endTick - record.startTick;
   final width =
@@ -390,14 +349,14 @@ List<double> _correctCentaurBoundary(
   return _correctedBoundaryPosition(raw, own, other, distance, width);
 }
 
-List<double> _centaurIcrfPosition(int bodyIndex, double jdTT) {
-  final record = _findCentaurRecord(bodyIndex, jdTT);
-  final raw = _evaluateCentaurRecord(record, jdTT);
-  final count = centaurAsteroidCounts[bodyIndex];
+List<double> _centaurIcrfPosition(ByteData data, double jdTT) {
+  final record = _findCentaurRecord(data, jdTT);
+  final raw = _evaluateCentaurRecord(data, record, jdTT);
+  final count = data.lengthInBytes ~/ _centaurRecordBytes;
   final start = _centaurStartJd + record.startTick * _centaurTickDays;
   final end = _centaurStartJd + record.endTick * _centaurTickDays;
   if (record.index > 0) {
-    final adjacent = _centaurRecord(bodyIndex, record.index - 1);
+    final adjacent = _centaurRecord(data, record.index - 1);
     final width =
         math.min(
           record.endTick - record.startTick,
@@ -407,7 +366,7 @@ List<double> _centaurIcrfPosition(int bodyIndex, double jdTT) {
         _centaurBlendFraction;
     if (jdTT - start < width) {
       return _correctCentaurBoundary(
-        bodyIndex,
+        data,
         record,
         raw,
         record.index - 1,
@@ -417,7 +376,7 @@ List<double> _centaurIcrfPosition(int bodyIndex, double jdTT) {
     }
   }
   if (record.index + 1 < count) {
-    final adjacent = _centaurRecord(bodyIndex, record.index + 1);
+    final adjacent = _centaurRecord(data, record.index + 1);
     final width =
         math.min(
           record.endTick - record.startTick,
@@ -427,7 +386,7 @@ List<double> _centaurIcrfPosition(int bodyIndex, double jdTT) {
         _centaurBlendFraction;
     if (end - jdTT < width) {
       return _correctCentaurBoundary(
-        bodyIndex,
+        data,
         record,
         raw,
         record.index + 1,
@@ -439,13 +398,116 @@ List<double> _centaurIcrfPosition(int bodyIndex, double jdTT) {
   return raw;
 }
 
-List<double> _asteroidIcrfPosition(Asteroid body, double jdTT) {
-  final descriptor = _descriptor(body);
+List<double> _toEcliptic(List<double> icrf) =>
+    List<double>.unmodifiable(icrfEquatorialToJ2000Ecliptic(icrf));
+
+/// Geometric heliocentric ceres position (J2000 ecliptic, AU) at [jdTT].
+List<double> ceresHeliocentricPosition(double jdTT) {
   final year = _checkedYear(jdTT);
-  return descriptor.centaur
-      ? _centaurIcrfPosition(descriptor.index, jdTT)
-      : _stableIcrfPosition(descriptor.index, jdTT, year);
+  return _toEcliptic(_stableIcrfPosition(ceresData, jdTT, year));
 }
+
+/// Geometric geocentric ceres position in AU. [accuracy] selects the Earth model.
+List<double> ceresGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(ceresHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric pallas position (J2000 ecliptic, AU) at [jdTT].
+List<double> pallasHeliocentricPosition(double jdTT) {
+  final year = _checkedYear(jdTT);
+  return _toEcliptic(_stableIcrfPosition(pallasData, jdTT, year));
+}
+
+/// Geometric geocentric pallas position in AU. [accuracy] selects the Earth model.
+List<double> pallasGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(pallasHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric juno position (J2000 ecliptic, AU) at [jdTT].
+List<double> junoHeliocentricPosition(double jdTT) {
+  final year = _checkedYear(jdTT);
+  return _toEcliptic(_stableIcrfPosition(junoData, jdTT, year));
+}
+
+/// Geometric geocentric juno position in AU. [accuracy] selects the Earth model.
+List<double> junoGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(junoHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric vesta position (J2000 ecliptic, AU) at [jdTT].
+List<double> vestaHeliocentricPosition(double jdTT) {
+  final year = _checkedYear(jdTT);
+  return _toEcliptic(_stableIcrfPosition(vestaData, jdTT, year));
+}
+
+/// Geometric geocentric vesta position in AU. [accuracy] selects the Earth model.
+List<double> vestaGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(vestaHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric eros position (J2000 ecliptic, AU) at [jdTT].
+List<double> erosHeliocentricPosition(double jdTT) {
+  final year = _checkedYear(jdTT);
+  return _toEcliptic(_stableIcrfPosition(erosData, jdTT, year));
+}
+
+/// Geometric geocentric eros position in AU. [accuracy] selects the Earth model.
+List<double> erosGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(erosHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric lilith1181 position (J2000 ecliptic, AU) at [jdTT].
+List<double> lilith1181HeliocentricPosition(double jdTT) {
+  final year = _checkedYear(jdTT);
+  return _toEcliptic(_stableIcrfPosition(lilith1181Data, jdTT, year));
+}
+
+/// Geometric geocentric lilith1181 position in AU. [accuracy] selects the Earth model.
+List<double> lilith1181GeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(lilith1181HeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric chiron position (J2000 ecliptic, AU) at [jdTT].
+List<double> chironHeliocentricPosition(double jdTT) {
+  _checkedYear(jdTT);
+  return _toEcliptic(_centaurIcrfPosition(chironData, jdTT));
+}
+
+/// Geometric geocentric chiron position in AU. [accuracy] selects the Earth model.
+List<double> chironGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(chironHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric pholus position (J2000 ecliptic, AU) at [jdTT].
+List<double> pholusHeliocentricPosition(double jdTT) {
+  _checkedYear(jdTT);
+  return _toEcliptic(_centaurIcrfPosition(pholusData, jdTT));
+}
+
+/// Geometric geocentric pholus position in AU. [accuracy] selects the Earth model.
+List<double> pholusGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(pholusHeliocentricPosition(jdTT), jdTT, accuracy);
+
+/// Geometric heliocentric nessus position (J2000 ecliptic, AU) at [jdTT].
+List<double> nessusHeliocentricPosition(double jdTT) {
+  _checkedYear(jdTT);
+  return _toEcliptic(_centaurIcrfPosition(nessusData, jdTT));
+}
+
+/// Geometric geocentric nessus position in AU. [accuracy] selects the Earth model.
+List<double> nessusGeocentricPosition(
+  double jdTT, {
+  Accuracy accuracy = Accuracy.accurate,
+}) => _geocentric(nessusHeliocentricPosition(jdTT), jdTT, accuracy);
 
 /// Returns the geometric heliocentric position in fixed mean-J2000 ecliptic
 /// axes, in astronomical units.
@@ -453,9 +515,17 @@ List<double> _asteroidIcrfPosition(Asteroid body, double jdTT) {
 /// [jdTT] is a Julian day on the TT time scale. The model supports
 /// astronomical years -3000 through 3000.
 List<double> asteroidHeliocentricPosition(Asteroid body, double jdTT) =>
-    List<double>.unmodifiable(
-      icrfEquatorialToJ2000Ecliptic(_asteroidIcrfPosition(body, jdTT)),
-    );
+    switch (body) {
+      Asteroid.ceres => ceresHeliocentricPosition(jdTT),
+      Asteroid.pallas => pallasHeliocentricPosition(jdTT),
+      Asteroid.juno => junoHeliocentricPosition(jdTT),
+      Asteroid.vesta => vestaHeliocentricPosition(jdTT),
+      Asteroid.eros => erosHeliocentricPosition(jdTT),
+      Asteroid.lilith1181 => lilith1181HeliocentricPosition(jdTT),
+      Asteroid.chiron => chironHeliocentricPosition(jdTT),
+      Asteroid.pholus => pholusHeliocentricPosition(jdTT),
+      Asteroid.nessus => nessusHeliocentricPosition(jdTT),
+    };
 
 /// Returns the geometric geocentric position in fixed mean-J2000 ecliptic
 /// axes, in astronomical units.
@@ -466,8 +536,13 @@ List<double> asteroidGeocentricPosition(
   Asteroid body,
   double jdTT, {
   Accuracy accuracy = Accuracy.accurate,
-}) {
-  final asteroid = asteroidHeliocentricPosition(body, jdTT);
+}) => _geocentric(asteroidHeliocentricPosition(body, jdTT), jdTT, accuracy);
+
+List<double> _geocentric(
+  List<double> asteroid,
+  double jdTT,
+  Accuracy accuracy,
+) {
   final earth = earthHeliocentricPosition(jdTT, accuracy: accuracy);
   return List<double>.unmodifiable([
     asteroid[0] - earth[0],

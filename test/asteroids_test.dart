@@ -23,6 +23,38 @@ double _distanceKm(List<double> left, List<double> right) =>
     _auKm;
 
 void main() {
+  test(
+    'individual entries match dispatch at boundaries and across Earth tiers',
+    () {
+      for (final (body, helio, geo) in [
+        (Asteroid.ceres, ceresHeliocentricPosition, ceresGeocentricPosition),
+        (Asteroid.pallas, pallasHeliocentricPosition, pallasGeocentricPosition),
+        (Asteroid.juno, junoHeliocentricPosition, junoGeocentricPosition),
+        (Asteroid.vesta, vestaHeliocentricPosition, vestaGeocentricPosition),
+        (Asteroid.eros, erosHeliocentricPosition, erosGeocentricPosition),
+        (
+          Asteroid.lilith1181,
+          lilith1181HeliocentricPosition,
+          lilith1181GeocentricPosition,
+        ),
+        (Asteroid.chiron, chironHeliocentricPosition, chironGeocentricPosition),
+        (Asteroid.pholus, pholusHeliocentricPosition, pholusGeocentricPosition),
+        (Asteroid.nessus, nessusHeliocentricPosition, nessusGeocentricPosition),
+      ]) {
+        for (final jd in [625295.0, 2451545.0, 2816795.0]) {
+          expect(helio(jd), asteroidHeliocentricPosition(body, jd));
+          for (final tier in Accuracy.values) {
+            expect(
+              geo(jd, accuracy: tier),
+              asteroidGeocentricPosition(body, jd, accuracy: tier),
+            );
+          }
+        }
+        expect(() => helio(625294.0), throwsRangeError);
+        expect(() => geo(double.nan), throwsArgumentError);
+      }
+    },
+  );
   test('positions stay inside conservative cross-epoch budgets', () {
     final fixture =
         jsonDecode(
@@ -66,18 +98,15 @@ void main() {
       }
     }
 
-    final bytes = base64Decode(centaurAsteroidDataBase64);
-    final view = ByteData.sublistView(bytes);
     const recordBytes = 98;
-    var bodyRecordOffset = 0;
-    for (var bodyIndex = 0; bodyIndex < 3; bodyIndex++) {
-      final body = Asteroid.values[bodyIndex + 6];
-      final count = centaurAsteroidCounts[bodyIndex];
+    for (final (body, view) in [
+      (Asteroid.chiron, chironData),
+      (Asteroid.pholus, pholusData),
+      (Asteroid.nessus, nessusData),
+    ]) {
+      final count = view.lengthInBytes ~/ recordBytes;
       for (var record = 1; record < count; record++) {
-        final tick = view.getUint16(
-          (bodyRecordOffset + record) * recordBytes,
-          Endian.little,
-        );
+        final tick = view.getUint16(record * recordBytes, Endian.little);
         final jdTT = 625295 + tick * 0.125 * 365.25;
         final movement = _distanceKm(
           asteroidHeliocentricPosition(body, jdTT - epsilonDays),
@@ -89,7 +118,6 @@ void main() {
           reason: '${body.id} boundary $jdTT: $movement km',
         );
       }
-      bodyRecordOffset += count;
     }
   });
 
