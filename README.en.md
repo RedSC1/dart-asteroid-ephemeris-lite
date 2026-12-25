@@ -52,19 +52,23 @@ Supported bodies are Ceres, Pallas, Juno, Vesta, Eros, asteroid 1181 Lilith, Chi
 
 Six moderate-eccentricity bodies use segmented Poisson fits of osculating elements. Three centaurs use adaptive Cartesian Chebyshev fits. A quintic correction near each segment boundary keeps positions continuous. The public API does not provide asteroid velocities and makes no analytic velocity claim.
 
-The following results were observed on independent cross-epoch samples relative to the offline reference vectors. They are not strict bounds for arbitrary instants. `asteroidModelInfo.positionErrorBudgetKm` contains more conservative regression limits.
+For a fixed selection use the named helpers, e.g. `ceresHeliocentricPosition(jdTT)` or `chironGeocentricPosition(jdTT, accuracy: Accuracy.mid)`. Replace the prefix with any `Asteroid` enum name. This allows the compiler to drop unrelated tables. Dynamic calls retain the generic API; each body is decoded only on first use.
+
+The first six bodies use element-specific quantization with finer secular terms; the centaurs use a 32 km coordinate coefficient step. This step is not a bound on position error. Segment boundaries and frequencies are unchanged.
+
+The following JS reference results for the same quantized heliocentric tables (1,207,800 samples across all nine bodies, including additional points near boundaries and in shorter JPL intervals; official and extended references described below) are observations, not strict all-time bounds. `asteroidModelInfo.positionErrorBudgetKm` publishes the more conservative regression limits.
 
 | Body | 3D position RMS | Maximum 3D position | Maximum direction error |
 | --- | ---: | ---: | ---: |
-| Ceres | 14,835 km | 50,379 km | 26.94″ |
-| Pallas | 24,994 km | 98,847 km | 72.48″ |
-| Juno | 46,907 km | 232,321 km | 158.24″ |
-| Vesta | 13,181 km | 34,484 km | 21.77″ |
-| Eros | 19,662 km | 95,804 km | 113.08″ |
-| 1181 Lilith | 7,649 km | 44,878 km | 26.75″ |
-| Chiron | 557 km | 2,185 km | 0.31″ |
-| Pholus | 590 km | 3,665 km | 0.48″ |
-| Nessus | 496 km | 915 km | 0.09″ |
+| Ceres | 14,772 km | 59,372 km | 32.090″ |
+| Pallas | 25,481 km | 164,307 km | 129.428″ |
+| Juno | 46,987 km | 252,740 km | 172.564″ |
+| Vesta | 13,321 km | 40,466 km | 24.223″ |
+| Eros | 20,578 km | 102,249 km | 123.671″ |
+| 1181 Lilith | 7,380 km | 45,166 km | 27.886″ |
+| Chiron | 613 km | 4,496 km | 0.520″ |
+| Pholus | 612 km | 5,039 km | 0.592″ |
+| Nessus | 537 km | 1,370 km | 0.108″ |
 
 These models suit approximate positions, visualization, and candidate-event screening in size-constrained applications. Use a suitable JPL SPK or another validated numerical ephemeris for astrometry, occultation prediction, spacecraft navigation, or work requiring kilometre-level guarantees.
 

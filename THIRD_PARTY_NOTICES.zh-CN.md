@@ -8,4 +8,4 @@
 
 Ceres、Pallas、Juno、Vesta 在发布范围内使用 JPL `sb441-n16` 样本。Eros 约 1550～2650 年使用 JPL `sb441-n373s`。1181 Lilith、Chiron、Pholus、Nessus 约 1799～2101 年使用 JPL Horizons SPK。上述官方区间之外采用项目生成的数值积分扩展，不应描述为 JPL 直接星历。
 
-Dart 运行时求值器、拟合表示、边界连续性修正、API、文档和测试由本项目实现，按 MPL-2.0 发布。数值模型和生成系数载荷移植自同样采用 MPL-2.0 的 [`asteroid-ephemeris-lite`](https://github.com/RedSC1/js-ephemeris-lite/tree/main/packages/asteroids)。
+Dart 运行时求值器、拟合表示、边界连续性修正、API、文档和测试由本项目实现，按 MPL-2.0 发布。数值模型和生成系数载荷移植自采用 Apache-2.0 的 [`asteroid-ephemeris-lite`](https://github.com/RedSC1/js-ephemeris-lite/tree/main/packages/asteroids)，紧凑系数表已转换为 Dart 源码。上游许可见 LICENSES/Apache-2.0.txt。
