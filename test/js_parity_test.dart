@@ -21,7 +21,15 @@ void main() {
               File('test/fixtures/js-public-positions.json').readAsStringSync(),
             )
             as Map<String, dynamic>;
-    for (final rawRow in fixture['rows'] as List<dynamic>) {
+    final rows = fixture['rows'] as List<dynamic>;
+    expect(rows, hasLength(Asteroid.values.length * 7));
+    for (final body in Asteroid.values) {
+      final epochs = rows
+          .where((r) => r['body'] == body.id)
+          .map((r) => r['jdTT']);
+      expect(epochs.toSet(), hasLength(7), reason: body.id);
+    }
+    for (final rawRow in rows) {
       final row = rawRow as Map<String, dynamic>;
       final body = _bodyById(row['body'] as String);
       final jdTT = (row['jdTT'] as num).toDouble();

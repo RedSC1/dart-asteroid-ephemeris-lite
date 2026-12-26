@@ -6,12 +6,14 @@ A lightweight asteroid ephemeris package for Dart and Flutter. It provides helio
 
 This package is ported from [`asteroid-ephemeris-lite`](https://www.npmjs.com/package/asteroid-ephemeris-lite). It uses [`ephemeris_lite`](https://pub.dev/packages/ephemeris_lite) for coordinate conversion and Earth positions. Asteroid coefficients are distributed separately so applications that only need the astronomy and calendar core do not download them.
 
+**1.4.0** — Use named functions for individual bodies. Geocentric positions use the matching Earth model.
+
 ## Installation
 
 ```yaml
 dependencies:
-  ephemeris_lite: ^1.1.0
-  asteroid_ephemeris_lite: ^1.0.0
+  ephemeris_lite: ^1.4.0
+  asteroid_ephemeris_lite: ^1.4.0
 ```
 
 Run `dart pub get`, or `flutter pub get` in a Flutter project.
