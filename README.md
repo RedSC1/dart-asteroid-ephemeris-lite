@@ -6,12 +6,14 @@
 
 本包移植自 [`asteroid-ephemeris-lite`](https://www.npmjs.com/package/asteroid-ephemeris-lite)，依赖 [`ephemeris_lite`](https://pub.dev/packages/ephemeris_lite) 完成坐标转换和地球位置计算。小行星系数单独发布，不增加天文历法主包的安装体积。
 
+**1.4.0** — 九颗小天体可按名称单独导入，地心坐标使用同版地球模型。
+
 ## 安装
 
 ```yaml
 dependencies:
-  ephemeris_lite: ^1.1.0
-  asteroid_ephemeris_lite: ^1.0.0
+  ephemeris_lite: ^1.4.0
+  asteroid_ephemeris_lite: ^1.4.0
 ```
 
 运行 `dart pub get`，Flutter 项目使用 `flutter pub get`。
